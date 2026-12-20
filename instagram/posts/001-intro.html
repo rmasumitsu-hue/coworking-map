@@ -1,21 +1,32 @@
 <!doctype html><html><head><meta charset="utf-8">
 <!--
   @otoku_okanyade 表紙テンプレート（1080×1350）
-  型：ピンク地 ＋ 極太の黒と赤の一言 ＋ いらすとやのキャラを大きく。
+  型：ピンク地 ＋ POP書体（Mochiy Pop One）の黒と赤の一言 ＋ 黄色のギザギザ ＋ いらすとやのキャラを大きく。
   使い方：posts/<番号>-<内容>.html にコピーし、.tag / .black / .red の文言と img の素材を差しかえる。
   書き出し：node instagram/render.js instagram/posts/<番号>-<内容>.html
 -->
-<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@900&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Mochiy+Pop+One&display=swap" rel="stylesheet">
 <style>
 *{margin:0;box-sizing:border-box}
-body{width:1080px;height:1350px;background:#FCE4EA;font-family:'Noto Sans JP','IPAGothic',sans-serif;position:relative;overflow:hidden;font-weight:900}
-.tag{position:absolute;top:56px;left:56px;font-size:64px;color:#222}
-.black{position:absolute;top:150px;left:48px;font-size:170px;line-height:1.05;color:#111;letter-spacing:-4px}
-.red{position:absolute;top:470px;right:40px;font-size:560px;line-height:1;color:#E60023;-webkit-text-stroke:6px #fff;paint-order:stroke fill}
-.chara{position:absolute;left:-10px;bottom:-20px;width:640px;height:640px;object-fit:contain;object-position:left bottom}
-.asof{position:absolute;bottom:28px;right:40px;font-size:26px;font-weight:700;color:#555}
+body{width:1080px;height:1350px;font-family:'Mochiy Pop One','IPAGothic',sans-serif;position:relative;overflow:hidden;
+  background:#FCE4EA radial-gradient(#F8C9D5 22%,transparent 23%) 0 0/48px 48px}
+/* 上の吹き出しタグ：黄色地に黒文字、少し傾ける */
+.tag{position:absolute;top:44px;left:44px;padding:10px 34px 16px;background:#FFE14D;border:7px solid #111;border-radius:60px;
+  font-size:60px;color:#111;transform:rotate(-4deg);box-shadow:8px 8px 0 #111}
+/* 黒の極太文字：白フチ＋影 */
+.black{position:absolute;top:200px;left:40px;font-size:150px;line-height:1.12;color:#111;
+  -webkit-text-stroke:22px #fff;paint-order:stroke fill;filter:drop-shadow(8px 8px 0 rgba(0,0,0,.25))}
+/* 赤い一言の後ろに黄色いギザギザ */
+.burst{position:absolute;top:520px;right:-40px;width:720px;height:720px}
+.red{position:absolute;top:590px;right:40px;font-size:520px;line-height:1;color:#E60023;transform:rotate(6deg);
+  text-shadow:14.0px 0.0px 0 #111,12.9px 5.4px 0 #111,9.9px 9.9px 0 #111,5.4px 12.9px 0 #111,0.0px 14.0px 0 #111,-5.4px 12.9px 0 #111,-9.9px 9.9px 0 #111,-12.9px 5.4px 0 #111,-14.0px 0.0px 0 #111,-12.9px -5.4px 0 #111,-9.9px -9.9px 0 #111,-5.4px -12.9px 0 #111,-0.0px -14.0px 0 #111,5.4px -12.9px 0 #111,9.9px -9.9px 0 #111,12.9px -5.4px 0 #111,16px 16px 0 #111,20px 20px 0 #111,24px 24px 0 #111}
+.chara{position:absolute;left:-20px;bottom:-30px;width:620px;height:620px;object-fit:contain;object-position:left bottom;
+  filter:drop-shadow(0 0 0 #fff) drop-shadow(6px 0 0 #fff) drop-shadow(-6px 0 0 #fff) drop-shadow(0 6px 0 #fff) drop-shadow(0 -6px 0 #fff)}
+.asof{position:absolute;bottom:26px;right:40px;font-size:28px;color:#111;background:#fff;padding:4px 16px;border-radius:20px}
 </style></head><body>
-<div class="tag">＼知らないと損／</div>
+<svg class="burst" viewBox="-100 -100 200 200"><polygon fill="#FFE14D" stroke="#111" stroke-width="3" stroke-linejoin="round"
+ points="0,-95 14,-58 46,-82 41,-43 80,-50 58,-16 95,0 58,16 80,50 41,43 46,82 14,58 0,95 -14,58 -46,82 -41,43 -80,50 -58,16 -95,0 -58,-16 -80,-50 -41,-43 -46,-82 -14,-58"/></svg>
+<div class="tag">知らないと損！</div>
 <div class="black">コワーキング<br>定価は</div>
 <div class="red">損</div>
 <img class="chara" src="../assets/irasutoya/pose_shock_obasan.png" alt="">

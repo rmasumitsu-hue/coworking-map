@@ -1,0 +1,281 @@
+#!/usr/bin/env python3
+"""@dont_rush_buy のリール動画（1080x1920・30fps・10秒・無音MP4）を作る。
+
+使い方:
+    python3 generate_reel.py            # このファイルと同じフォルダに書き出す
+    python3 generate_reel.py -o out.mp4 # 書き出し先を指定する
+
+しくみ: Pillow で各シーンを1枚ずつ描き、フレームごとに白とのブレンドで
+フェードをかけ、ffmpeg に生のRGBを流し込んで H.264 の MP4 にする。
+必要なもの: Python 3, Pillow, numpy, ffmpeg（PATH 上にあること）。
+"""
+import argparse
+import glob
+import os
+import shutil
+import subprocess
+import sys
+import urllib.request
+
+import numpy as np
+from PIL import Image, ImageDraw, ImageFont
+
+# ---- 世界観 ----------------------------------------------------------
+W, H, FPS, DURATION = 1080, 1920, 30, 10.0
+FADE = 0.5                      # フェードイン／アウトの秒数
+BG = (0xFF, 0xFF, 0xFF)         # 背景: 真っ白
+INK = (0x22, 0x22, 0x22)        # 基本文字: チャコール
+ACCENT = (0xC0, 0x39, 0x2B)     # アクセント: くすんだ赤（シーン1の「。」だけ）
+MUTED = (0x66, 0x66, 0x66)      # 補足文字: 薄いグレー
+MAX_TEXT_W = int(W * 0.78)      # 文字を置ける幅（左右に余白を残す）
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+FONT_DIR = os.path.join(HERE, "fonts")
+NOTO_URL = ("https://raw.githubusercontent.com/google/fonts/main/"
+            "ofl/notosansjp/NotoSansJP%5Bwght%5D.ttf")
+
+# ---- フォントの自動検出 ------------------------------------------------
+# (パス, ttc内の番号) を優先順に並べる。太字は別ファイルを持つものもある。
+REGULAR_CANDIDATES = [
+    ("/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc", 0),
+    ("/usr/share/fonts/noto-cjk/NotoSansCJK-Regular.ttc", 0),
+    ("/System/Library/Fonts/ヒラギノ角ゴシック W3.ttc", 0),
+    ("/System/Library/Fonts/Hiragino Sans GB.ttc", 0),
+    ("C:/Windows/Fonts/YuGothM.ttc", 0),
+    ("C:/Windows/Fonts/meiryo.ttc", 0),
+]
+BOLD_CANDIDATES = [
+    ("/usr/share/fonts/opentype/noto/NotoSansCJK-Bold.ttc", 0),
+    ("/usr/share/fonts/noto-cjk/NotoSansCJK-Bold.ttc", 0),
+    ("/System/Library/Fonts/ヒラギノ角ゴシック W6.ttc", 0),
+    ("C:/Windows/Fonts/YuGothB.ttc", 0),
+    ("C:/Windows/Fonts/meiryob.ttc", 0),
+]
+
+
+def _variable_noto():
+    """fonts/ にある Noto Sans JP（可変フォント）。無ければ取得を試みる。"""
+    found = sorted(glob.glob(os.path.join(FONT_DIR, "NotoSansJP*.ttf")))
+    if found:
+        return found[0]
+    os.makedirs(FONT_DIR, exist_ok=True)
+    dest = os.path.join(FONT_DIR, "NotoSansJP-VF.ttf")
+    try:
+        urllib.request.urlretrieve(NOTO_URL, dest)
+        ImageFont.truetype(dest, 10)  # 壊れたファイルでないか確かめる
+        return dest
+    except Exception:
+        if os.path.exists(dest):
+            os.remove(dest)
+        return None
+
+
+def _fc_list_japanese():
+    """fontconfig から日本語のゴシック体を探す（最後の手段）。"""
+    if not shutil.which("fc-list"):
+        return None
+    out = subprocess.run(["fc-list", ":lang=ja", "file", "family"],
+                         capture_output=True, text=True).stdout
+    lines = out.splitlines()
+    for want in ("Noto Sans CJK JP", "Noto Sans JP", "IPAexGothic",
+                 "IPAGothic", "IPAPGothic", "Gothic"):
+        for line in lines:
+            if want in line:
+                return line.split(":")[0]
+    return None
+
+
+class Fonts:
+    """weight（400/700）とサイズを指定して FreeTypeFont を返す。"""
+
+    def __init__(self):
+        self.variable = _variable_noto()
+        self.regular = self.bold = None
+        self.fake_bold = False
+        if self.variable:
+            self.name = "Noto Sans JP（可変フォント）"
+            return
+        self.regular = next((c for c in REGULAR_CANDIDATES if os.path.exists(c[0])), None)
+        self.bold = next((c for c in BOLD_CANDIDATES if os.path.exists(c[0])), None)
+        if not self.regular:
+            path = _fc_list_japanese()
+            if not path:
+                sys.exit("日本語フォントが見つかりません。Noto Sans JP を fonts/ に置いてください。")
+            self.regular = (path, 0)
+        if not self.bold:
+            self.bold, self.fake_bold = self.regular, True
+        self.name = os.path.basename(self.regular[0])
+        self._cache = {}
+
+    def get(self, size, weight=400):
+        if self.variable:
+            f = ImageFont.truetype(self.variable, size)
+            f.set_variation_by_axes([weight])
+            return f
+        path, idx = self.bold if weight >= 600 else self.regular
+        return ImageFont.truetype(path, size, index=idx)
+
+    def stroke(self, weight):
+        """太字ファイルが無いときは、細い縁取りで太さを足す。"""
+        return 1 if (self.fake_bold and weight >= 600) else 0
+
+
+# ---- 折り返しとセンタリング ---------------------------------------------
+NO_LINE_START = set("、。，．・：；？！」』）)]】ーぁぃぅぇぉっゃゅょァィゥェォッャュョ")
+NO_LINE_END = set("「『（([【")
+GOOD_BREAK_AFTER = set("、。」』")
+
+
+def _width(font, text, tracking):
+    return sum(font.getlength(c) for c in text) + tracking * max(len(text) - 1, 0)
+
+
+def _ok_cut(s, i):
+    """i文字目の前で改行してよいか（禁則: 行頭に句読点、行末に「 を置かない）。"""
+    return 0 < i < len(s) and s[i] not in NO_LINE_START and s[i - 1] not in NO_LINE_END
+
+
+def _split_two(s, font, tracking, max_w):
+    """2行に分けられるなら、句読点の後ろを優先し、なるべく左右均等な位置で切る。"""
+    cuts = [i for i in range(1, len(s)) if _ok_cut(s, i)
+            and _width(font, s[:i], tracking) <= max_w
+            and _width(font, s[i:], tracking) <= max_w]
+    if not cuts:
+        return None
+    balance = lambda i: abs(_width(font, s[:i], tracking) - _width(font, s[i:], tracking))
+    good = [i for i in cuts if s[i - 1] in GOOD_BREAK_AFTER]
+    return min(good or cuts, key=balance)
+
+
+def wrap(text, font, tracking=0, max_w=MAX_TEXT_W):
+    """幅に収まるように折り返す。2行で収まるときは句読点や」の後ろで、
+    行の長さがそろう位置を選ぶ（1〜2文字だけの行を作らない）。
+    3行以上になる長文は、禁則を守りながら詰めて折り返す。"""
+    lines = []
+    for para in text.split("\n"):
+        rest = para
+        while rest:
+            if _width(font, rest, tracking) <= max_w:
+                lines.append(rest)
+                break
+            cut = _split_two(rest, font, tracking, max_w)
+            if cut:
+                lines += [rest[:cut], rest[cut:]]
+                break
+            n = 1  # 入りきる最大の文字数
+            while n < len(rest) and _width(font, rest[:n + 1], tracking) <= max_w:
+                n += 1
+            cut = next((i for i in range(n, 0, -1)
+                        if _ok_cut(rest, i) and rest[i - 1] in GOOD_BREAK_AFTER and i > n // 2), None)
+            if cut is None:
+                cut = next((i for i in range(n, 0, -1) if _ok_cut(rest, i)), n)
+            lines.append(rest[:cut])
+            rest = rest[cut:]
+    return lines
+
+
+class Block:
+    """中央揃えで描く文字のかたまり。accent_last=True なら最後の「。」だけ赤くする。"""
+
+    def __init__(self, text, size, weight=400, color=INK, tracking=0,
+                 line_gap=1.6, accent_last=False, gap_before=0):
+        self.text, self.size, self.weight, self.color = text, size, weight, color
+        self.tracking, self.line_gap, self.accent_last = tracking, line_gap, accent_last
+        self.gap_before = gap_before
+
+    def layout(self, fonts):
+        self.font = fonts.get(self.size, self.weight)
+        self.stroke = fonts.stroke(self.weight)
+        self.lines = wrap(self.text, self.font, self.tracking)
+        self.line_h = int(self.size * self.line_gap)
+        self.height = self.line_h * len(self.lines)
+        return self.height
+
+    def draw(self, draw, top):
+        ascent, descent = self.font.getmetrics()
+        for li, line in enumerate(self.lines):
+            lw = _width(self.font, line, self.tracking)
+            x = (W - lw) / 2
+            # 行の高さの中央に文字の高さの中央を合わせる
+            y = top + li * self.line_h + (self.line_h - (ascent + descent)) / 2
+            last_line = li == len(self.lines) - 1
+            for ci, ch in enumerate(line):
+                color = self.color
+                if self.accent_last and last_line and ci == len(line) - 1 and ch == "。":
+                    color = ACCENT
+                draw.text((x, y), ch, font=self.font, fill=color,
+                          stroke_width=self.stroke, stroke_fill=color)
+                x += self.font.getlength(ch) + self.tracking
+
+
+def render_scene(blocks, fonts):
+    """ブロックを縦に並べ、全体を画面の上下中央に置いた1枚を返す。"""
+    img = Image.new("RGB", (W, H), BG)
+    d = ImageDraw.Draw(img)
+    total = sum(b.layout(fonts) + b.gap_before for b in blocks)
+    top = (H - total) / 2
+    for b in blocks:
+        top += b.gap_before
+        b.draw(d, top)
+        top += b.height
+    return np.asarray(img, dtype=np.float32)
+
+
+# ---- タイムライン ------------------------------------------------------
+SCENES = [
+    (0.0, 2.5, [Block("急がないでください。", 76, 700, accent_last=True)]),
+    (2.5, 5.5, [Block("欲しかったのは、モノではなく、", 40, 400),
+                Block("「得をした気分」だったのかもしれません。", 58, 700,
+                      line_gap=1.7, gap_before=72)]),
+    (5.5, 8.0, [Block("もし今、迷っているなら。\n今日はそのまま、閉じてみてください。",
+                      46, 500, line_gap=2.2)]),
+    (8.0, 10.0, [Block("DON'T RUSH.", 84, 700, tracking=14),
+                 Block("ひと呼吸おく買い物ガイド", 34, 400, color=MUTED,
+                       tracking=4, gap_before=48)]),
+]
+
+
+def opacity(t, start, end):
+    """0.5秒でフェードイン → 表示維持 → 0.5秒でフェードアウト。"""
+    if t < start or t >= end:
+        return 0.0
+    return max(0.0, min(1.0, (t - start) / FADE, (end - t) / FADE))
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("-o", "--output", default=os.path.join(HERE, "output_dont_rush_reel_01.mp4"))
+    args = ap.parse_args()
+
+    ffmpeg = shutil.which("ffmpeg")
+    if not ffmpeg:
+        sys.exit("ffmpeg が見つかりません。インストールしてから実行してください。")
+
+    fonts = Fonts()
+    print("フォント:", fonts.name)
+    scenes = [(s, e, render_scene(blocks, fonts)) for s, e, blocks in SCENES]
+    white = np.full((H, W, 3), 255, dtype=np.float32)
+
+    cmd = [ffmpeg, "-y", "-loglevel", "error",
+           "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{W}x{H}", "-r", str(FPS), "-i", "-",
+           "-an", "-c:v", "libx264", "-preset", "medium", "-crf", "18",
+           "-pix_fmt", "yuv420p", "-movflags", "+faststart", args.output]
+    proc = subprocess.Popen(cmd, stdin=subprocess.PIPE)
+    n_frames = int(round(DURATION * FPS))
+    for i in range(n_frames):
+        t = i / FPS
+        frame = white
+        for start, end, img in scenes:
+            a = opacity(t, start, end)
+            if a > 0:
+                frame = white + (img - white) * a
+                break
+        proc.stdin.write(frame.round().astype(np.uint8).tobytes())
+    proc.stdin.close()
+    if proc.wait() != 0:
+        sys.exit("ffmpeg での書き出しに失敗しました。")
+    print("書き出し:", args.output, f"({n_frames}フレーム)")
+
+
+if __name__ == "__main__":
+    main()

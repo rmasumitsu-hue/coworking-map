@@ -1,3 +1,7 @@
 # いらすとや素材は再配布にあたるためコミットしない（instagram/GUIDELINES.md 参照）
 instagram/assets/irasutoya/*
 !instagram/assets/irasutoya/SOURCES.md
+
+# リール用フォント（9MB。generate_reel.py が無ければ自動で取得する）
+dont_rush_buy/reels/fonts/
+__pycache__/

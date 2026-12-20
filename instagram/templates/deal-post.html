@@ -1,0 +1,30 @@
+<!doctype html><html><head><meta charset="utf-8">
+<!--
+  @otoku_okanyade 投稿テンプレート（1080×1350）
+  使い方：このファイルを posts/<番号>-<内容>.html にコピーし、
+  文言（帯・一言・箇条書き・確認日）と、いらすとや素材のファイル名を差しかえる。
+  書き出し：node instagram/render.js instagram/posts/<番号>-<内容>.html
+-->
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@700;900&display=swap" rel="stylesheet">
+<style>
+*{margin:0;box-sizing:border-box}
+body{width:1080px;height:1350px;background:#FFF4D6;font-family:'Noto Sans JP','IPAGothic',sans-serif;position:relative;overflow:hidden}
+.band{position:absolute;top:0;left:0;right:0;height:150px;background:#1F6F5C;color:#fff;font-size:52px;font-weight:900;display:flex;align-items:center;justify-content:center;letter-spacing:4px}
+.lead{position:absolute;top:200px;left:70px;font-size:60px;font-weight:900;color:#1F6F5C}
+.big{position:absolute;top:290px;left:60px;font-size:128px;line-height:1.1;font-weight:900;color:#222}
+.big em{font-style:normal;color:#E8432E}
+/* いらすとや素材：右下寄せ。1投稿1〜3点まで */
+.illust{position:absolute;right:50px;top:520px;width:380px;height:380px;object-fit:contain}
+.list{position:absolute;top:930px;left:70px;right:70px;background:#fff;border-radius:32px;padding:36px 44px;font-size:44px;font-weight:700;color:#333;line-height:1.7;border:6px solid #1F6F5C}
+.list b{color:#E8432E}
+.foot{position:absolute;bottom:30px;left:0;right:0;text-align:center;font-size:34px;font-weight:700;color:#1F6F5C}
+.asof{position:absolute;top:890px;left:76px;font-size:24px;color:#666}
+</style></head><body>
+<div class="band">＼ 今月まで！ ／</div>
+<div class="lead">東京のコワーキング、</div>
+<div class="big">初回<br><em>0円</em>で<br>使えるで</div>
+<img class="illust" src="../assets/irasutoya/sample.png" alt="">
+<div class="list"><b>得</b> 施設名（最寄り駅）：お得の内容<br><b>得</b> 期限：〇/〇まで<br><b>得</b> 条件：要予約 など</div>
+<div class="asof">〇月〇日時点の情報</div>
+<div class="foot">保存しといて、使う日に見返してな〜</div>
+</body></html>

@@ -335,10 +335,13 @@ REELS = {
 
 
 def opacity(t, start, end):
-    """0.5秒でフェードイン → 表示維持 → 0.5秒でフェードアウト。"""
+    """0.5秒でフェードイン → 表示維持 → 0.5秒でフェードアウト。
+    ただし最初のシーン（start=0）はフェードインしない。0秒目が白一色だと、
+    Instagramのサムネイル（プロフィールの一覧）が真っ白になるため。"""
     if t < start or t >= end:
         return 0.0
-    return max(0.0, min(1.0, (t - start) / FADE, (end - t) / FADE))
+    fade_in = 1.0 if start == 0 else (t - start) / FADE
+    return max(0.0, min(1.0, fade_in, (end - t) / FADE))
 
 
 def main():
@@ -378,6 +381,11 @@ def main():
     if proc.wait() != 0:
         sys.exit("ffmpeg での書き出しに失敗しました。")
     print("書き出し:", args.output, f"({n_frames}フレーム)")
+
+    # カバー画像（最初のシーンそのまま）。リール投稿時に「カバーを編集」→「カメラロールから追加」で使う
+    cover = os.path.join(HERE, f"cover_dont_rush_reel_{args.reel}.jpg")
+    Image.fromarray(scenes[0][2].round().astype(np.uint8)).save(cover, quality=95)
+    print("カバー:", cover)
 
 
 if __name__ == "__main__":

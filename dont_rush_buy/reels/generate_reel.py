@@ -2,7 +2,8 @@
 """@dont_rush_buy のリール動画（1080x1920・30fps・10秒・無音MP4）を作る。
 
 使い方:
-    python3 generate_reel.py            # このファイルと同じフォルダに書き出す
+    python3 generate_reel.py            # リール01をこのフォルダに書き出す
+    python3 generate_reel.py --reel 02  # リール02（福袋の前に、3つだけ。）
     python3 generate_reel.py -o out.mp4 # 書き出し先を指定する
 
 しくみ: Pillow で各シーンを1枚ずつ描き、フレームごとに白とのブレンドで
@@ -21,7 +22,7 @@ import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
 # ---- 世界観 ----------------------------------------------------------
-W, H, FPS, DURATION = 1080, 1920, 30, 10.0
+W, H, FPS = 1080, 1920, 30
 FADE = 0.5                      # フェードイン／アウトの秒数
 BG = (0xFF, 0xFF, 0xFF)         # 背景: 真っ白
 INK = (0x22, 0x22, 0x22)        # 基本文字: チャコール
@@ -222,17 +223,42 @@ def render_scene(blocks, fonts):
 
 
 # ---- タイムライン ------------------------------------------------------
-SCENES = [
-    (0.0, 2.5, [Block("急がないでください。", 76, 700, accent_last=True)]),
-    (2.5, 5.5, [Block("欲しかったのは、モノではなく、", 40, 400),
-                Block("「得をした気分」だったのかもしれません。", 58, 700,
-                      line_gap=1.7, gap_before=72)]),
-    (5.5, 8.0, [Block("もし今、迷っているなら。\n今日はそのまま、閉じてみてください。",
-                      46, 500, line_gap=2.2)]),
-    (8.0, 10.0, [Block("DON'T RUSH.", 84, 700, tracking=14),
-                 Block("ひと呼吸おく買い物ガイド", 34, 400, color=MUTED,
-                       tracking=4, gap_before=48)]),
-]
+def logo():
+    return [Block("DON'T RUSH.", 84, 700, tracking=14),
+            Block("ひと呼吸おく買い物ガイド", 34, 400, color=MUTED, tracking=4, gap_before=48)]
+
+
+def point(num, main, note=None):
+    """番号（小・グレー）＋ためになる一言（太字）＋補足（小・グレー）。"""
+    blocks = [Block(num, 36, 500, color=MUTED, tracking=6),
+              Block(main, 60, 700, line_gap=1.7, gap_before=56)]
+    if note:
+        blocks.append(Block(note, 36, 400, color=MUTED, line_gap=1.8, gap_before=72))
+    return blocks
+
+
+# 番号ごとのリール。各シーンは (開始秒, 終了秒, ブロック)。赤は accent_last の「。」だけ。
+REELS = {
+    "01": [
+        (0.0, 2.5, [Block("急がないでください。", 76, 700, accent_last=True)]),
+        (2.5, 5.5, [Block("欲しかったのは、モノではなく、", 40, 400),
+                    Block("「得をした気分」だったのかもしれません。", 58, 700,
+                          line_gap=1.7, gap_before=72)]),
+        (5.5, 8.0, [Block("もし今、迷っているなら。\n今日はそのまま、閉じてみてください。",
+                          46, 500, line_gap=2.2)]),
+        (8.0, 10.0, logo()),
+    ],
+    # 福袋・初売りの前に見てほしい、ためになる3つの言葉（約16.5秒）
+    "02": [
+        (0.0, 2.5, [Block("福袋の前に、\n3つだけ。", 80, 700, line_gap=1.6, accent_last=True)]),
+        (2.5, 6.0, point("01", "値段ではなく、\n使う回数で考える。",
+                         "1万円でも100回使えば、\n1回100円です。")),
+        (6.0, 9.0, point("02", "「安いから」以外の理由を、\nひとつ言えますか。")),
+        (9.0, 12.0, point("03", "福袋がなくても、\nその店で買いたいですか。")),
+        (12.0, 14.5, [Block("迷ったら、\n今年は見送っても大丈夫です。", 50, 500, line_gap=2.0)]),
+        (14.5, 16.5, logo()),
+    ],
+}
 
 
 def opacity(t, start, end):
@@ -244,8 +270,12 @@ def opacity(t, start, end):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("-o", "--output", default=os.path.join(HERE, "output_dont_rush_reel_01.mp4"))
+    ap.add_argument("--reel", default="01", choices=sorted(REELS), help="書き出すリールの番号")
+    ap.add_argument("-o", "--output", help="書き出し先（省略時は output_dont_rush_reel_<番号>.mp4）")
     args = ap.parse_args()
+    args.output = args.output or os.path.join(HERE, f"output_dont_rush_reel_{args.reel}.mp4")
+    timeline = REELS[args.reel]
+    duration = max(end for _, end, _ in timeline)
 
     ffmpeg = shutil.which("ffmpeg")
     if not ffmpeg:
@@ -253,7 +283,7 @@ def main():
 
     fonts = Fonts()
     print("フォント:", fonts.name)
-    scenes = [(s, e, render_scene(blocks, fonts)) for s, e, blocks in SCENES]
+    scenes = [(s, e, render_scene(blocks, fonts)) for s, e, blocks in timeline]
     white = np.full((H, W, 3), 255, dtype=np.float32)
 
     cmd = [ffmpeg, "-y", "-loglevel", "error",
@@ -261,7 +291,7 @@ def main():
            "-an", "-c:v", "libx264", "-preset", "medium", "-crf", "18",
            "-pix_fmt", "yuv420p", "-movflags", "+faststart", args.output]
     proc = subprocess.Popen(cmd, stdin=subprocess.PIPE)
-    n_frames = int(round(DURATION * FPS))
+    n_frames = int(round(duration * FPS))
     for i in range(n_frames):
         t = i / FPS
         frame = white

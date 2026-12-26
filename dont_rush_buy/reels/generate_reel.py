@@ -180,10 +180,11 @@ class Block:
     """中央揃えで描く文字のかたまり。accent_last=True なら最後の「。」だけ赤くする。"""
 
     def __init__(self, text, size, weight=400, color=INK, tracking=0,
-                 line_gap=1.6, accent_last=False, gap_before=0):
+                 line_gap=1.6, accent_last=False, gap_before=0, left=False):
         self.text, self.size, self.weight, self.color = text, size, weight, color
         self.tracking, self.line_gap, self.accent_last = tracking, line_gap, accent_last
         self.gap_before = gap_before
+        self.left = left  # True: 塊ごと中央に置き、各行は左そろえ（表の列をそろえる）
 
     def layout(self, fonts):
         self.font = fonts.get(self.size, self.weight)
@@ -197,6 +198,8 @@ class Block:
         ascent, descent = self.font.getmetrics()
         for li, line in enumerate(self.lines):
             lw = _width(self.font, line, self.tracking)
+            if self.left:
+                lw = max(_width(self.font, l, self.tracking) for l in self.lines)
             x = (W - lw) / 2
             # 行の高さの中央に文字の高さの中央を合わせる
             y = top + li * self.line_h + (self.line_h - (ascent + descent)) / 2
@@ -238,6 +241,31 @@ def point(num, main, note=None):
     return blocks
 
 
+def examples(num, title, rows, compact=False):
+    """見出し＋「条件（グレー）→ 金額（太字）」の並び。目安表やモデルケース用。"""
+    blocks = [Block(num, 36, 500, color=MUTED, tracking=6),
+              Block(title, 56, 700, gap_before=56)]
+    for i, (label, amount) in enumerate(rows):
+        if compact:  # 表として「年収300万円　約2万9千円」を左そろえで並べる
+            continue
+        else:
+            blocks.append(Block(label, 36, 400, color=MUTED, gap_before=64 if i == 0 else 36))
+            blocks.append(Block(amount, 52, 700, line_gap=1.5))
+    if compact:
+        blocks.append(Block("\n".join(f"{l}　{a}" for l, a in rows), 44, 500,
+                            line_gap=1.9, gap_before=64, left=True))
+    return blocks
+
+
+def sequence(items):
+    """(表示秒数, ブロック) の並びを、(開始秒, 終了秒, ブロック) に変換する。"""
+    out, t = [], 0.0
+    for dur, blocks in items:
+        out.append((t, t + dur, blocks))
+        t += dur
+    return out
+
+
 # 番号ごとのリール。各シーンは (開始秒, 終了秒, ブロック)。赤は accent_last の「。」だけ。
 REELS = {
     "01": [
@@ -259,25 +287,48 @@ REELS = {
         (12.0, 14.5, [Block("迷ったら、\n今年は見送っても大丈夫です。", 50, 500, line_gap=2.0)]),
         (14.5, 16.5, logo()),
     ],
-    # ふるさと納税、本当に得する使い方（約35秒）。事実は楽天ふるさと納税の公式ページで確認
-    # （2026-12-26）：furusato/ furusato/guide/ furusato/guide/about/ furusato/guide/tax/
-    "03": [
-        (0.0, 3.0, [Block("ふるさと納税、\n本当に得する\n使い方。", 80, 700, line_gap=1.6, accent_last=True)]),
-        (3.0, 7.5, point("01", "自己負担は、\n2,000円だけ。",
-                         "6万円を寄付すると、\n5万8千円が税金から控除されます。\n（上限の範囲内のとき）")),
-        (7.5, 12.0, point("02", "上限を超えた分は、\n控除されません。",
-                          "上限は、年収や家族構成で変わります。\n寄付の前に、まず上限を確認。")),
-        (12.0, 16.5, point("03", "いつも買うものを、\n選ぶ。",
-                           "お米や日用品なら、\nふだんの出費がそのまま減ります。")),
-        (16.5, 21.0, point("04", "2026年分の締切は、\n12月31日 23:59。",
-                           "1月1日からの寄付は、\n2027年分になります。")),
-        (21.0, 26.0, point("05", "会社員で5自治体以内なら、\nワンストップ特例。",
-                           "申請は、翌年1月10日まで。\n確定申告をすると、特例は無効になり\nすべて確定申告で申告します。")),
-        (26.0, 30.5, point("06", "ポイント目当ては、\nもう終わりです。",
-                           "2025年10月1日から、ポータルサイトの\nポイント付与はなくなりました。")),
-        (30.5, 33.5, [Block("急いで選ぶより、\n使い切れるものを。", 54, 500, line_gap=2.0)]),
-        (33.5, 35.5, logo()),
-    ],
+    # ふるさと納税、本当に得する使い方（約66秒）。事実は楽天ふるさと納税の公式ページで確認
+    # （2026-12-26）：furusato/ furusato/guide/about/ furusato/guide/tax/
+    # furusato/guide/simulation/（控除限度額の目安表）
+    "03": sequence([
+        (3.0, [Block("ふるさと納税、\n本当に得する\n使い方。", 80, 700, line_gap=1.6, accent_last=True)]),
+        (5.0, point("01", "自己負担は、\n2,000円だけ。",
+                    "6万円を寄付すると、5万8千円が\n来年の税金から引かれます。\n（上限の範囲内のとき）")),
+        # ---- 上限のはなし：小学生でもわかるように、1場面に1つずつ ----
+        (4.5, point("02　上限のはなし 1/7", "上限って、なに？",
+                    "2,000円の負担だけで済む、\n寄付のいちばん大きい金額です。")),
+        (5.5, point("02　上限のはなし 2/7", "コップで\n考えてみます。",
+                    "コップの大きさ ＝ 上限\n入れる水 ＝ 寄付するお金\nあふれた水は、戻ってきません。")),
+        (5.0, point("02　上限のはなし 3/7", "コップの大きさは、\n人によって違います。",
+                    "お給料が多いほど、大きく。\n養う家族が多いほど、小さく。")),
+        (7.0, examples("02　上限のはなし 4/7", "たとえば、こんな人。", [
+            ("独身・年収300万円", "約2万9千円"),
+            ("夫婦と小学生1人・年収500万円", "約5万1千円"),
+            ("共働きと高校生1人・年収750万円", "約11万2千円"),
+        ])),
+        (7.0, examples("02　上限のはなし 5/7", "独身・共働きの人の目安。", [
+            ("年収300万円", "約2万9千円"),
+            ("年収400万円", "約4万3千円"),
+            ("年収500万円", "約6万3千円"),
+            ("年収600万円", "約7万9千円"),
+            ("年収700万円", "約11万円"),
+        ], compact=True)),
+        (5.5, point("02　上限のはなし 6/7", "表の金額は、\nあくまで目安です。",
+                    "住宅ローン控除や医療費控除がある人は、\n上限が変わります。\nシミュレーターで、自分の上限を計算。")),
+        (4.5, point("02　上限のはなし 7/7", "迷ったら、\n少なめに。",
+                    "コップをいっぱいにせず、\n少し余裕を残すと安心です。")),
+        # ---- ここまで上限のはなし ----
+        (4.5, point("03", "いつも買うものを、\n選ぶ。",
+                    "お米や日用品なら、\nふだんの出費がそのまま減ります。")),
+        (4.5, point("04", "2026年分の締切は、\n12月31日 23:59。",
+                    "1月1日からの寄付は、\n2027年分になります。")),
+        (5.0, point("05", "会社員で5自治体以内なら、\nワンストップ特例。",
+                    "申請は、翌年1月10日まで。\n確定申告をすると、特例は無効になり\nすべて確定申告で申告します。")),
+        (4.5, point("06", "ポイント目当ては、\nもう終わりです。",
+                    "2025年10月1日から、ポータルサイトの\nポイント付与はなくなりました。")),
+        (3.0, [Block("急いで選ぶより、\n使い切れるものを。", 54, 500, line_gap=2.0)]),
+        (2.0, logo()),
+    ]),
 }
 
 

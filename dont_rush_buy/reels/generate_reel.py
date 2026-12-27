@@ -6,6 +6,7 @@
     python3 generate_reel.py --reel 02  # リール02（福袋の前に、3つだけ。）
     python3 generate_reel.py --reel 03  # リール03（ふるさと納税、寄付の前に知る6つの事実。）
     python3 generate_reel.py --reel 04  # リール04（ふるさと納税、選べるのはモノだけじゃない。）
+    python3 generate_reel.py --reel 05  # リール05（ワンストップ特例、1月10日まで。黒背景）
     python3 generate_reel.py -o out.mp4 # 書き出し先を指定する
 
 しくみ: Pillow で各シーンを1枚ずつ描き、フレームごとに白とのブレンドで
@@ -30,7 +31,16 @@ BG = (0xFF, 0xFF, 0xFF)         # 背景: 真っ白
 INK = (0x22, 0x22, 0x22)        # 基本文字: チャコール
 ACCENT = (0xC0, 0x39, 0x2B)     # アクセント: くすんだ赤（シーン1の「。」だけ）
 MUTED = (0x66, 0x66, 0x66)      # 補足文字: 薄いグレー
-MAX_TEXT_W = int(W * 0.78)      # 文字を置ける幅（左右に余白を残す）
+MAX_TEXT_W = int(W * 0.78)
+
+# 黒背景のテーマ。白テーマの色をそのまま置き換える（赤は黒の上で読める明るさに少し上げる）
+DARK = {"bg": (0x0E, 0x0E, 0x0E), INK: (0xF2, 0xF2, 0xF2),
+        MUTED: (0x9A, 0x9A, 0x9A), ACCENT: (0xE0, 0x4B, 0x3C)}
+STYLE = {"bg": BG}   # 書き出し中のテーマ。main() で切り替える
+
+
+def col(c):
+    return STYLE.get(c, c)      # 文字を置ける幅（左右に余白を残す）
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 FONT_DIR = os.path.join(HERE, "fonts")
@@ -206,18 +216,35 @@ class Block:
             y = top + li * self.line_h + (self.line_h - (ascent + descent)) / 2
             last_line = li == len(self.lines) - 1
             for ci, ch in enumerate(line):
-                color = self.color
+                color = col(self.color)
                 if self.accent_last and last_line and ci == len(line) - 1 and ch == "。":
-                    color = ACCENT
+                    color = col(ACCENT)
                 draw.text((x, y), ch, font=self.font, fill=color,
                           stroke_width=self.stroke, stroke_fill=color)
                 x += self.font.getlength(ch) + self.tracking
 
 
-def render_scene(blocks, fonts):
+def draw_chrome(d, fonts, chrome, idx, total):
+    """黒テーマの飾り：左上にカテゴリ、右上に番号、下に進み具合のバー（赤は使わない）。"""
+    small = fonts.get(30, 500)
+    d.text((88, 150), chrome, font=small, fill=col(MUTED))
+    num = f"{idx + 1:02d} / {total:02d}"
+    d.text((W - 88 - small.getlength(num), 150), num, font=small, fill=col(MUTED))
+    d.line([(88, 214), (W - 88, 214)], fill=(0x33, 0x33, 0x33), width=2)
+    gap, x0, x1, y = 10, 88, W - 88, H - 220
+    seg = (x1 - x0 - gap * (total - 1)) / total
+    for i in range(total):
+        a = x0 + i * (seg + gap)
+        fill = (0xF2, 0xF2, 0xF2) if i <= idx else (0x33, 0x33, 0x33)
+        d.rectangle([a, y, a + seg, y + 6], fill=fill)
+
+
+def render_scene(blocks, fonts, chrome=None, idx=0, total=1):
     """ブロックを縦に並べ、全体を画面の上下中央に置いた1枚を返す。"""
-    img = Image.new("RGB", (W, H), BG)
+    img = Image.new("RGB", (W, H), STYLE["bg"])
     d = ImageDraw.Draw(img)
+    if chrome:
+        draw_chrome(d, fonts, chrome, idx, total)
     total = sum(b.layout(fonts) + b.gap_before for b in blocks)
     top = (H - total) / 2
     for b in blocks:
@@ -265,6 +292,12 @@ def sequence(items):
         out.append((t, t + dur, blocks))
         t += dur
     return out
+
+
+# リールごとの見た目。theme: "dark" で黒背景、chrome: 左上に出すカテゴリ名
+REEL_STYLE = {
+    "05": {"theme": "dark", "chrome": "ふるさと納税｜申請"},
+}
 
 
 # 番号ごとのリール。各シーンは (開始秒, 終了秒, ブロック)。赤は accent_last の「。」だけ。
@@ -358,6 +391,27 @@ REELS = {
                      color=MUTED, line_gap=1.8, gap_before=48)]),
         (2.0, logo()),
     ]),
+    # ワンストップ特例の申請期限（黒背景・約27秒）。事実は楽天ふるさと納税の公式ページで確認
+    # （2026-12-26）：furusato/guide/tax/
+    "05": sequence([
+        (3.0, [Block("ワンストップ特例、\n1月10日まで。", 80, 700, line_gap=1.6, accent_last=True),
+               Block("ふるさと納税の申請期限", 36, 400, color=MUTED, tracking=4, gap_before=72)]),
+        (6.0, [Block("使えるのは、\n2つとも当てはまる人。", 58, 700, line_gap=1.7),
+               Block("□　1年間の寄付先が、5自治体以下\n□　ほかに確定申告をする必要がない", 40, 500,
+                     line_gap=2.0, gap_before=88, left=True)]),
+        (6.0, [Block("申請の期限。", 58, 700),
+               Block("オンライン　1月10日 23:59まで\n郵送　　　　1月10日 必着", 44, 500,
+                     line_gap=2.0, gap_before=88, left=True),
+               Block("オンライン申請は、サービス導入自治体のみ", 32, 400, color=MUTED, gap_before=72)]),
+        (5.0, point("", "確定申告をすると、\n特例は無効になります。",
+                    "そのときは、すべての寄付を\n確定申告で申告します。")),
+        (5.0, point("", "引越しや名前の変更が\nあったら。",
+                    "申請後でも、1月10日までに\n変更の手続きが必要です。")),
+        (3.0, [Block("12月26日時点の情報です。", 44, 500),
+               Block("くわしくは、各サイトや\n自治体の案内をご確認ください。", 36, 400,
+                     color=MUTED, line_gap=1.8, gap_before=48)]),
+        (2.0, logo()),
+    ]),
 }
 
 
@@ -386,8 +440,16 @@ def main():
 
     fonts = Fonts()
     print("フォント:", fonts.name)
-    scenes = [(s, e, render_scene(blocks, fonts)) for s, e, blocks in timeline]
-    white = np.full((H, W, 3), 255, dtype=np.float32)
+    style = REEL_STYLE.get(args.reel, {})
+    if style.get("theme") == "dark":
+        STYLE.clear(); STYLE.update(DARK)
+    chrome = style.get("chrome")
+    n = len(timeline)
+    # 飾りは最初（表紙）と最後（ロゴ）以外の場面に付ける
+    scenes = [(s, e, render_scene(blocks, fonts,
+                                  chrome if chrome and 0 < i < n - 1 else None, i - 1, n - 2))
+              for i, (s, e, blocks) in enumerate(timeline)]
+    white = np.full((H, W, 3), STYLE["bg"], dtype=np.float32)  # フェードの土台（テーマの背景色）
 
     cmd = [ffmpeg, "-y", "-loglevel", "error",
            "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{W}x{H}", "-r", str(FPS), "-i", "-",

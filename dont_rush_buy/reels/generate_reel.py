@@ -7,6 +7,7 @@
     python3 generate_reel.py --reel 03  # リール03（ふるさと納税、寄付の前に知る6つの事実。）
     python3 generate_reel.py --reel 04  # リール04（ふるさと納税、選べるのはモノだけじゃない。）
     python3 generate_reel.py --reel 05  # リール05（ワンストップ特例、1月10日まで。黒背景）
+    python3 generate_reel.py --reel 06  # リール06（楽天とAmazon、初売りの日程。黒背景）
     python3 generate_reel.py -o out.mp4 # 書き出し先を指定する
 
 しくみ: Pillow で各シーンを1枚ずつ描き、フレームごとに白とのブレンドで
@@ -200,12 +201,32 @@ class Block:
     def layout(self, fonts):
         self.font = fonts.get(self.size, self.weight)
         self.stroke = fonts.stroke(self.weight)
-        self.lines = wrap(self.text, self.font, self.tracking)
+        # 表（タブ入り）は折り返さず、1行＝1行として扱う
+        self.lines = (self.text.split("\n") if "\t" in self.text
+                      else wrap(self.text, self.font, self.tracking))
         self.line_h = int(self.size * self.line_gap)
         self.height = self.line_h * len(self.lines)
         return self.height
 
+    def _draw_table(self, draw, top):
+        """「左列<TAB>右列」の行を、2列そろえで描く（塊全体は中央）。"""
+        rows = [l.split("\t", 1) for l in self.text.split("\n")]
+        f, tr = self.font, self.tracking
+        col_w = max(_width(f, r[0], tr) for r in rows) + self.size * 1.2
+        total_w = col_w + max(_width(f, r[1], tr) for r in rows if len(r) > 1)
+        x0 = (W - total_w) / 2
+        ascent, descent = f.getmetrics()
+        for li, r in enumerate(rows):
+            y = top + li * self.line_h + (self.line_h - (ascent + descent)) / 2
+            for x, part in ((x0, r[0]), (x0 + col_w, r[1] if len(r) > 1 else "")):
+                for ch in part:
+                    draw.text((x, y), ch, font=f, fill=col(self.color),
+                              stroke_width=self.stroke, stroke_fill=col(self.color))
+                    x += f.getlength(ch) + tr
+
     def draw(self, draw, top):
+        if "\t" in self.text:
+            return self._draw_table(draw, top)
         ascent, descent = self.font.getmetrics()
         for li, line in enumerate(self.lines):
             lw = _width(self.font, line, self.tracking)
@@ -297,6 +318,7 @@ def sequence(items):
 # リールごとの見た目。theme: "dark" で黒背景、chrome: 左上に出すカテゴリ名
 REEL_STYLE = {
     "05": {"theme": "dark", "chrome": "ふるさと納税｜申請"},
+    "06": {"theme": "dark", "chrome": "楽天・Amazon｜初売り"},
 }
 
 
@@ -400,7 +422,7 @@ REELS = {
                Block("□　1年間の寄付先が、5自治体以下\n□　ほかに確定申告をする必要がない", 40, 500,
                      line_gap=2.0, gap_before=88, left=True)]),
         (6.0, [Block("申請の期限。", 58, 700),
-               Block("オンライン　1月10日 23:59まで\n郵送　　　　1月10日 必着", 44, 500,
+               Block("オンライン\t1月10日 23:59まで\n郵送\t1月10日 必着", 44, 500,
                      line_gap=2.0, gap_before=88, left=True),
                Block("オンライン申請は、サービス導入自治体のみ", 32, 400, color=MUTED, gap_before=72)]),
         (5.0, point("", "確定申告をすると、\n特例は無効になります。",
@@ -409,6 +431,31 @@ REELS = {
                     "申請後でも、1月10日までに\n変更の手続きが必要です。")),
         (3.0, [Block("12月26日時点の情報です。", 44, 500),
                Block("くわしくは、各サイトや\n自治体の案内をご確認ください。", 36, 400,
+                     color=MUTED, line_gap=1.8, gap_before=48)]),
+        (2.0, logo()),
+    ]),
+    # 楽天とAmazonの初売りの日程（黒背景・約33秒）。事実は各社の公式ページで確認（2026-12-27）：
+    # event.rakuten.co.jp/newyear/campaign/pointup/  www.amazon.co.jp/events/hatsuuri
+    "06": sequence([
+        (3.0, [Block("楽天とAmazon、\n初売りの日程。", 80, 700, line_gap=1.6, accent_last=True),
+               Block("12月27日時点で、公式ページに出ている日程", 34, 400, color=MUTED, gap_before=72)]),
+        (6.5, [Block("楽天市場", 36, 500, color=MUTED, tracking=6),
+               Block("新春ポイントアップ祭", 58, 700, gap_before=40),
+               Block("エントリー\t12/26(土)10:00〜1/3(日)23:59\n対象期間\t1/1(金)0:00〜1/3(日)23:59", 38, 500,
+                     line_gap=2.0, gap_before=80, left=True),
+               Block("エントリー前の買い物は、対象になりません", 32, 400, color=MUTED, gap_before=64)]),
+        (6.5, [Block("Amazon", 36, 500, color=MUTED, tracking=6),
+               Block("スマイルSale 初売り", 58, 700, gap_before=40),
+               Block("開催\t1/3(日)9:00〜1/7(木)23:59\nエントリー\t12/29(火)0:00から開始予定", 38, 500,
+                     line_gap=2.0, gap_before=80, left=True),
+               Block("エントリーは、ポイントアップキャンペーンの分です", 32, 400, color=MUTED, gap_before=64)]),
+        (6.0, [Block("並べると、こうなります。", 58, 700),
+               Block("1/1(金)\t楽天\n1/2(土)\t楽天\n1/3(日)\t楽天・Amazon\n1/4(月)〜1/7(木)\tAmazon", 42, 500,
+                     line_gap=2.1, gap_before=88, left=True)]),
+        (5.0, point("", "重なるのは、\n1月3日だけ。",
+                    "1月3日の9:00〜23:59は、\n両方の期間に入っています。")),
+        (3.5, [Block("12月27日時点の情報です。", 44, 500),
+               Block("条件は、楽天・Amazonの\n公式ページでご確認ください。", 36, 400,
                      color=MUTED, line_gap=1.8, gap_before=48)]),
         (2.0, logo()),
     ]),

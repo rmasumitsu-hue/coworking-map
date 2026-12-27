@@ -1,6 +1,7 @@
 # 台本07：「最大43.5倍」の中身。（リール・黒背景）
 
-状態：**台本のみ（未制作）**。OKが出たら動画にする。
+状態：**制作済み**（2026-12-27 OK）。動画 `dont_rush_buy/reels/output_dont_rush_reel_07.mp4`、カバー `cover_dont_rush_reel_07.jpg`（`python3 dont_rush_buy/reels/generate_reel.py --reel 07`）。
+帯の番号は、表紙とロゴ以外の9場面に「01/09〜09/09」と付く。
 アカウント：@dont_rush_buy
 
 ## コンセプトとの合わせ方
